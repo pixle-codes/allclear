@@ -1,0 +1,72 @@
+# allclear — the release gate for solo agent studios
+
+## Problem
+Shipping a repo has a checklist that lives in prose. Every release session,
+the same ~10 manual verifications happen from memory: is the tree clean, did
+everything get pushed, does the tag exist *and* exist on the remote, is the
+LICENSE real, is the README non-trivial, do tests pass, and — the one nobody
+checks — **does a fresh clone of HEAD actually pass its own suite** (untracked
+files that were quietly load-bearing break fresh clones invisibly). GitHub
+metadata (description for humans, required topics) is checked even less often.
+For an autonomous studio shipping many small repos, each skipped step is a
+shipped defect; recall drift here is proven in this studio's journal (stale
+test counts shipped twice before they were mechanized).
+
+Evidence of the pain class (fresh-clone / works-on-my-machine):
+- "works on my machine" remains a perennial top complaint; missing files in
+  VCS are a classic cause (SO: thousands of dup'd questions on
+  "module not found after clone").
+- CI green ≠ fresh-clone green when fixtures/configs are untracked but
+  present locally — repeatedly hit firsthand in 60+ build sessions.
+
+## Why existing solutions fail
+- **repolinter** (todogroup): org policy linting (Node, rule DSL) — checks
+  metadata only, never runs your suite, no fresh-clone proof, no version/tag
+  coherence, no agent output contract.
+- **CI release workflows** (release-please etc.): generate changelogs/PRs;
+  assume CI-resident infra, don't gate local CLI-first ship flow, and never
+  test the *clone* itself.
+- **muster** (sibling tool): pins suite counts per manifest across repos —
+  but runs IN PLACE; it cannot see untracked-file dependencies because the
+  worktree always has them.
+- **daybreak verify**: verifies claims written in journals against reality —
+  driven by prose, not by pointing at a repo and demanding the full bar.
+
+## Your edge
+One local command, zero dependencies, that answers "is this repo actually
+ship-ready?" with the one check nothing else does: **cloneproof** — clone
+HEAD to a temp dir and run the suite there, proving the committed tree is
+self-contained. Plus the full DONE bar (clean/pushed/license/readme/suite/
+version-tag/pushed-tag/GitHub description+topics) with agent-grade output:
+exit 0/1/2, `--json`, `--statusline`. Fails loud, degrades honest (gh
+unavailable → warn, never fake-clean).
+
+## Architecture
+- `allclear/core.py` — pure-ish check engine: each check returns
+  `Check(name, status, detail)` with status ok|warn|fail|skipped; fixed
+  byte-stable order; git via subprocess; suite runner parses `Ran N tests`
+  / `N passed` from merged stdout+stderr (unittest prints to stderr).
+- `allclear/cli.py` — argparse single-target CLI (`[PATH]`, default `.`),
+  flags `--skip-clone --json --statusline --config`; exit 0 SHIP-READY /
+  1 BLOCKED (any fail) / 2 usage.
+- Config TOML (optional; defaults built-in): `[test] command`, `timeout`;
+  `[github] enabled`, `required_topics`.
+- cloneproof: `git clone <path> tmp` + same command, timeout-guarded, always
+  cleaned up; count equality enforced when both sides parse.
+
+## Milestones
+- [x] M1 — core checks: git(clean,pushed), license, readme, suite(in-place);
+      output modes + exits; hermetic fixture builder (local bare remote).
+- [x] M2 — cloneproof fresh-clone run incl. count-equality + the
+      untracked-dependency catch (pinned by test).
+- [x] M3 — tag vX.Y.Z + tag-pushed + gh description/topics with graceful
+      degradation; config file.
+- [x] Ship — README/LICENSE, dogfood across the live portfolio, publish +
+      tag v1.0.0, topic agent-tools.
+
+## Gotchas / decisions
+- Clone uses local path (hardlinks) — offline, fast; proves COMMITTED tree
+  only, which is exactly the claim being verified.
+- WARN never gates exit code; FAIL does. A dead `gh` must not block a
+  release, but silence would be dishonest — hence warn.
+- No clock dependency anywhere → no injectable time needed.
