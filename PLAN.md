@@ -63,6 +63,16 @@ unavailable → warn, never fake-clean).
       degradation; config file.
 - [x] Ship — README/LICENSE, dogfood across the live portfolio, publish +
       tag v1.0.0, topic agent-tools.
+- [x] M4 (v1.1.0, s74) — multi-repo sweep: multiple positional targets +
+      `--root DIR` discovery (direct children with .git, dot-dirs skipped,
+      `--ignore NAME` repeatable); one line per repo + SWEEP summary;
+      exit 1 if ANY repo blocked; sweep --json full per-repo detail.
+      Structural crash fix the sweep forced: tagless repos and non-git
+      dirs used to KeyError inside CHECK_ORDER (observed live s73) —
+      tag-pushed now always emitted (skipped when nothing to push),
+      non-repo targets emit clean FAIL + pushed skipped; no-origin tags
+      report "no origin remote" precisely. Maiden live sweep of 18 repos
+      caught 2 real missing-topic gaps (csebridge, genaidrift) same-session.
 
 ## Gotchas / decisions
 - Clone uses local path (hardlinks) — offline, fast; proves COMMITTED tree

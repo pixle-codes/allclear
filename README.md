@@ -77,6 +77,26 @@ python3 -m allclear . --json            # machine-readable verdict
 python3 -m allclear . --statusline      # "allclear SHIP-READY: 10/10 checks"
 ```
 
+### Sweeping a portfolio (v1.1.0)
+
+Gate many repos in one run — pass several paths, or let `--root` discover
+git repos among a directory's direct children:
+
+```bash
+python3 -m allclear repo-a repo-b repo-c --statusline
+# allclear SWEEP: 2/3 ship-ready — first blocked: repo-b (2 fail)
+
+python3 -m allclear --root ~/projects --ignore some-foreign-repo
+```
+
+Sweep mode prints one line per repo (verdict + failing check names), then an
+`allclear SWEEP: X/Y ship-ready` summary. Exit is `1` if ANY repo is blocked,
+so one command can gate a whole portfolio from cron. `--json` emits the full
+per-repo check detail. Discovery skips dot-directories and non-git folders;
+`--ignore NAME` (repeatable) excludes by directory name. Repos with no tags
+or no origin remote get precise verdicts (`tag-pushed: skipped / "no origin
+remote"`) instead of crashing — sweeps hit those constantly.
+
 Optional config at `~/.config/allclear/config.toml`:
 
 ```toml

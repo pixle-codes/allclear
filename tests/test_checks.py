@@ -96,9 +96,11 @@ class MetadataChecks(unittest.TestCase):
     def test_no_tags_at_all(self):
         repo = build_repo(self.root, tag=None)
         res = core.check_tag(repo)
-        self.assertEqual(len(res), 1)
-        self.assertEqual(res[0].name, "version-tag")
-        self.assertEqual(res[0].status, core.FAIL)
+        self.assertEqual(len(res), 2)
+        by_name = {c.name: c for c in res}
+        self.assertEqual(by_name["version-tag"].status, core.FAIL)
+        # v1.1.0: tag-pushed always emitted so CHECK_ORDER never KeyErrors
+        self.assertEqual(by_name["tag-pushed"].status, core.SKIPPED)
 
 
 if __name__ == "__main__":

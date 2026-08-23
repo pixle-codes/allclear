@@ -192,19 +192,39 @@ def check_readme(repo: Path) -> Check:
 def check_tag(repo: Path) -> list:
     tags = _git(repo, "tag", "--list", "--sort=-creatordate").stdout.split()
     if not tags:
-        return [Check("version-tag", FAIL, "no tags (expected vX.Y.Z)")]
+        return [
+            Check("version-tag", FAIL, "no tags (expected vX.Y.Z)"),
+            Check("tag-pushed", SKIPPED, "no tags to push"),
+        ]
     latest = tags[0]
     out = []
     if _TAG_RE.match(latest):
         out.append(Check("version-tag", OK, latest))
     else:
         out.append(Check("version-tag", FAIL, f"latest tag '{latest}' is not vX.Y.Z"))
+    has_origin = (
+        _git(repo, "remote", "get-url", "origin").returncode == 0
+    )
+    if not has_origin:
+        out.append(Check("tag-pushed", FAIL, "no origin remote"))
+        return out
     remote_tags = _git(repo, "ls-remote", "--tags", "origin", timeout=60).stdout
     if f"refs/tags/{latest}" in remote_tags:
         out.append(Check("tag-pushed", OK, f"{latest} on origin"))
     else:
-        out.append(Check("tag-pushed", FAIL, f"{latest} missing on origin (or no origin)"))
+        out.append(Check("tag-pushed", FAIL, f"{latest} missing on origin"))
     return out
+
+
+def discover(root: Path) -> list:
+    """Direct children of root that are git repositories, sorted by name."""
+    found = []
+    for child in sorted(root.iterdir(), key=lambda p: p.name):
+        if not child.is_dir() or child.name.startswith("."):
+            continue
+        if (child / ".git").exists():
+            found.append(child)
+    return found
 
 
 def check_cloneproof(repo: Path, config: Config) -> Check:
@@ -294,6 +314,10 @@ def evaluate(target: Path, config: Config, skip_clone=False) -> list:
     git_checks = check_git(target)
     for c in git_checks:
         results[c.name] = c
+    if results.get("git", Check("git", OK, "")).status == FAIL:
+        # not a repository: emit the full shape so CHECK_ORDER never KeyErrors
+        results.setdefault("clean", Check("clean", FAIL, "not a git repository"))
+        results.setdefault("pushed", Check("pushed", SKIPPED, "not a git repository"))
     results["license"] = check_license(target)
     results["readme"] = check_readme(target)
 
