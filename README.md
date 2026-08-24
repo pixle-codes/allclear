@@ -52,12 +52,18 @@ $ echo $?
 | pushed         | upstream exists; ahead/behind both zero                    |
 | license        | LICENSE file present, type recognized from its text        |
 | readme         | README present and non-trivial (>200 bytes)                |
+| no-junk        | no build artifacts tracked in git (pycache, node_modules…) |
 | suite          | test command passes in place (count parsed when possible)  |
 | cloneproof     | fresh clone of HEAD passes the same command, same count    |
 | version-tag    | latest tag matches `vX.Y.Z`                                |
 | tag-pushed     | that tag exists on origin                                  |
 | gh-description | repository has a human-readable description                |
 | gh-topics      | required topics present (default: `agent-tools`)           |
+
+`no-junk` exists because a tracked artifact isn't just clutter — every
+future clone inherits it. `__pycache__`, `node_modules`, `.DS_Store`,
+`*.egg-info`, and friends fail the gate; synthetic trees under any
+`fixtures/` directory are exempt (test corpora legitimately commit them).
 
 ## Install
 

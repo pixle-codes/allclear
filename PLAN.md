@@ -73,6 +73,15 @@ unavailable → warn, never fake-clean).
       non-repo targets emit clean FAIL + pushed skipped; no-origin tags
       report "no origin remote" precisely. Maiden live sweep of 18 repos
       caught 2 real missing-topic gaps (csebridge, genaidrift) same-session.
+- [x] M5 (v1.2.0, s92) — `no-junk` check: tracked build artifacts block
+      ship because every future clone inherits them. Detects pyc/pyo,
+      __pycache__/node_modules/.pytest_cache/.mypy_cache/.ruff_cache dirs,
+      .DS_Store/Thumbs.db, *.egg-info; anything under a `fixtures` segment
+      is exempt (scanner-style repos legitimately commit synthetic trees,
+      s34 lesson). Sits between readme and suite in CHECK_ORDER; SKIPPED
+      for non-repos like every other git check. SALVAGE: coherent WIP from
+      an unlogged dead session (code+tests complete and green first try,
+      no docs/ship steps) — validated per-piece then completed s92.
 
 ## Gotchas / decisions
 - Clone uses local path (hardlinks) — offline, fast; proves COMMITTED tree

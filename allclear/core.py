@@ -21,6 +21,55 @@ _TAG_RE = re.compile(r"^v\d+\.\d+\.\d+$")
 _UNITTEST_RAN = re.compile(r"Ran (\d+) tests?")
 _PYTEST_PASSED = re.compile(r"(\d+) passed")
 
+_JUNK_DIR_SEGMENTS = {
+    "__pycache__",
+    "node_modules",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+}
+_JUNK_SUFFIXES = (".pyc", ".pyo")
+_JUNK_NAMES = {".DS_Store", "Thumbs.db"}
+# scanner-style repos legitimately commit synthetic trees here (s34 lesson)
+_JUNK_EXEMPT_SEGMENT = "fixtures"
+
+
+def _is_junk_path(path: str) -> bool:
+    parts = path.split("/")
+    base = parts[-1]
+    if any(seg in _JUNK_DIR_SEGMENTS for seg in parts[:-1]):
+        return True
+    if any(seg.endswith(".egg-info") for seg in parts[:-1]):
+        return True
+    if base.endswith(_JUNK_SUFFIXES) or base in _JUNK_NAMES:
+        return True
+    return False
+
+
+def check_junk(repo: Path) -> Check:
+    """Tracked build artifacts block ship: every future clone inherits them."""
+    ls = _git(repo, "ls-files", "--cached")
+    if ls.returncode != 0:
+        return Check("no-junk", SKIPPED, "not a git repository")
+    hits = []
+    for line in (ls.stdout or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if not _is_junk_path(line):
+            continue
+        if _JUNK_EXEMPT_SEGMENT in line.split("/")[:-1]:
+            continue
+        hits.append(line)
+    if not hits:
+        return Check("no-junk", OK, "no tracked build artifacts")
+    shown = ", ".join(hits[:2])
+    more = len(hits) - 2
+    detail = f"{len(hits)} tracked artifact file(s): {shown}"
+    if more > 0:
+        detail += f" (+{more} more)"
+    return Check("no-junk", FAIL, detail[:200])
+
 _LICENSE_HINTS = [
     ("Apache License", "Apache-2.0"),
     ("MIT License", "MIT"),
@@ -298,6 +347,7 @@ CHECK_ORDER = [
     "pushed",
     "license",
     "readme",
+    "no-junk",
     "suite",
     "cloneproof",
     "version-tag",
@@ -320,6 +370,7 @@ def evaluate(target: Path, config: Config, skip_clone=False) -> list:
         results.setdefault("pushed", Check("pushed", SKIPPED, "not a git repository"))
     results["license"] = check_license(target)
     results["readme"] = check_readme(target)
+    results["no-junk"] = check_junk(target)
 
     ok, count, detail = run_suite(target, config.test_command, config.timeout)
     results["suite"] = Check("suite", OK if ok else FAIL, detail)

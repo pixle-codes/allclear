@@ -2,8 +2,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from .helpers import build_repo
+from .helpers import _run as helpers_run, build_repo
 from allclear import core
+
+
+def helpers_commit(repo, message):
+    helpers_run(repo, "-c", "user.email=t@t", "-c", "user.name=T", "commit", "--quiet", "-m", message)
 
 
 class GitChecks(unittest.TestCase):
@@ -101,6 +105,80 @@ class MetadataChecks(unittest.TestCase):
         self.assertEqual(by_name["version-tag"].status, core.FAIL)
         # v1.1.0: tag-pushed always emitted so CHECK_ORDER never KeyErrors
         self.assertEqual(by_name["tag-pushed"].status, core.SKIPPED)
+
+
+class JunkCheck(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _commit_junk(self, repo: Path, relpath: str, content="x\n"):
+        p = repo / relpath
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(content)
+        helpers_run(repo, "add", relpath)
+        helpers_commit(repo, "junk")
+
+    def test_clean_repo_passes(self):
+        repo = build_repo(self.root)
+        check = core.check_junk(repo)
+        self.assertEqual(check.status, core.OK)
+
+    def test_tracked_pycache_fails(self):
+        repo = build_repo(self.root)
+        # .gitignore covers __pycache__/ so force-add like a swept-in commit
+        p = repo / "widget/__pycache__/mod.cpython-313.pyc"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"\x00")
+        helpers_run(repo, "add", "-f", "widget/__pycache__/mod.cpython-313.pyc")
+        helpers_commit(repo, "oops")
+        check = core.check_junk(repo)
+        self.assertEqual(check.status, core.FAIL)
+        self.assertIn("__pycache__", check.detail)
+        self.assertIn("1 tracked artifact", check.detail)
+
+    def test_ignored_but_untracked_pyc_passes(self):
+        repo = build_repo(self.root)
+        p = repo / "widget/__pycache__/mod.cpython-313.pyc"
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b"\x00")
+        check = core.check_junk(repo)
+        self.assertEqual(check.status, core.OK)
+
+    def test_multiple_hits_counted_with_examples(self):
+        repo = build_repo(self.root)
+        self._commit_junk(repo, ".DS_Store", "\x00\x01")
+        self._commit_junk(repo, "widget/node_modules/left-pad/index.js")
+        self._commit_junk(repo, "dist/pkg.egg-info/PKG-INFO")
+        check = core.check_junk(repo)
+        self.assertEqual(check.status, core.FAIL)
+        self.assertIn("3 tracked artifact file(s)", check.detail)
+        self.assertIn(".DS_Store", check.detail)
+        self.assertIn("(+1 more)", check.detail)
+
+    def test_fixtures_exempt(self):
+        repo = build_repo(self.root)
+        self._commit_junk(repo, "tests/fixtures/tree/node_modules/hidden.py")
+        check = core.check_junk(repo)
+        self.assertEqual(check.status, core.OK)
+
+    def test_non_repository_skips(self):
+        plain = self.root / "plain"
+        plain.mkdir()
+        (plain / "x.txt").write_text("hi")
+        check = core.check_junk(plain)
+        self.assertEqual(check.status, core.SKIPPED)
+
+    def test_check_order_places_no_junk_after_readme(self):
+        self.assertGreater(
+            core.CHECK_ORDER.index("no-junk"), core.CHECK_ORDER.index("readme")
+        )
+        self.assertLess(
+            core.CHECK_ORDER.index("no-junk"), core.CHECK_ORDER.index("suite")
+        )
 
 
 if __name__ == "__main__":
