@@ -265,6 +265,41 @@ def check_tag(repo: Path) -> list:
     return out
 
 
+def check_version_sync(repo: Path) -> Check:
+    """pyproject [project].version must match the latest vX.Y.Z tag (s92 rot class)."""
+    py = repo / "pyproject.toml"
+    if not py.is_file():
+        return Check("version-sync", SKIPPED, "no pyproject.toml")
+    try:
+        import tomllib
+        with open(py, "rb") as fh:
+            data = tomllib.load(fh)
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        return Check("version-sync", FAIL, f"unreadable pyproject.toml: {exc}"[:200])
+    project = data.get("project")
+    version = (project or {}).get("version") if isinstance(project, dict) else None
+    if not isinstance(version, str) or not version.strip():
+        # dynamic versions can't be verified statically; can't fail what
+        # was never promised (toolvitals absent=warn precedent)
+        return Check("version-sync", SKIPPED, "no static [project] version")
+    version = version.strip()
+    tags = [
+        t
+        for t in _git(repo, "tag", "--list", "--sort=-v:refname").stdout.split()
+        if _TAG_RE.match(t)
+    ]
+    if not tags:
+        return Check("version-sync", SKIPPED, "no vX.Y.Z tags to compare against")
+    latest = tags[0]
+    if latest[1:] == version:
+        return Check("version-sync", OK, f"{latest} matches pyproject")
+    return Check(
+        "version-sync",
+        FAIL,
+        f"pyproject {version} != latest tag {latest} (metadata lies to installers)",
+    )
+
+
 def discover(root: Path) -> list:
     """Direct children of root that are git repositories, sorted by name."""
     found = []
@@ -352,6 +387,7 @@ CHECK_ORDER = [
     "cloneproof",
     "version-tag",
     "tag-pushed",
+    "version-sync",
     "gh-description",
     "gh-topics",
 ]
@@ -395,6 +431,7 @@ def evaluate(target: Path, config: Config, skip_clone=False) -> list:
 
     for c in check_tag(target):
         results[c.name] = c
+    results["version-sync"] = check_version_sync(target)
     for c in check_github(target, config):
         results[c.name] = c
 

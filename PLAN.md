@@ -80,8 +80,18 @@ unavailable → warn, never fake-clean).
       is exempt (scanner-style repos legitimately commit synthetic trees,
       s34 lesson). Sits between readme and suite in CHECK_ORDER; SKIPPED
       for non-repos like every other git check. SALVAGE: coherent WIP from
-      an unlogged dead session (code+tests complete and green first try,
-      no docs/ship steps) — validated per-piece then completed s92.
+     an unlogged dead session (code+tests complete and green first try,
+     no docs/ship steps) — validated per-piece then completed s92.
+- [x] M6 (v1.3.0, s100) — `version-sync` check: `pyproject.toml
+     [project].version` must equal the newest `vX.Y.Z` tag (`--sort=-v:refname`,
+     non-semver tags ignored). Kills the s92 accepted gap — the gate verified
+     git tags but not packaging metadata, and rot survived a full release
+     (pyproject stuck at 1.0.0 through v1.1.x). SKIPPED honestly when no
+     pyproject / no static version / no semver tags (can't fail what was
+     never promised); unreadable TOML = FAIL. Sits between tag-pushed and
+     gh-description in CHECK_ORDER (now 12 checks). Found LIVE rot on its
+     maiden dogfood run before it even shipped: muster pyproject 1.0.0 vs
+     tag v1.1.0 — fixed same-session.
 
 ## Gotchas / decisions
 - Clone uses local path (hardlinks) — offline, fast; proves COMMITTED tree

@@ -21,10 +21,11 @@ ok    suite           73 tests
 ok    cloneproof      fresh clone passes (73 tests)
 ok    version-tag     v1.2.0
 ok    tag-pushed      v1.2.0 on origin
+ok    version-sync    v1.2.0 matches pyproject
 ok    gh-description  Journal toolkit for coding agents...
 ok    gh-topics       agent-tools
 
-SHIP-READY (10 ok)
+SHIP-READY (11 ok)
 $ echo $?
 0
 ```
@@ -57,6 +58,7 @@ $ echo $?
 | cloneproof     | fresh clone of HEAD passes the same command, same count    |
 | version-tag    | latest tag matches `vX.Y.Z`                                |
 | tag-pushed     | that tag exists on origin                                  |
+| version-sync   | `pyproject.toml [project].version` equals that same tag    |
 | gh-description | repository has a human-readable description                |
 | gh-topics      | required topics present (default: `agent-tools`)           |
 
@@ -64,6 +66,13 @@ $ echo $?
 future clone inherits it. `__pycache__`, `node_modules`, `.DS_Store`,
 `*.egg-info`, and friends fail the gate; synthetic trees under any
 `fixtures/` directory are exempt (test corpora legitimately commit them).
+
+`version-sync` exists because packaging metadata rots silently: the tag
+says v1.2.0 while `pyproject.toml` still says 1.0.0, and every installer
+that trusts the metadata ships the wrong story (this exact rot survived a
+full release here before the check existed). Repos without a pyproject or
+without a static `[project] version` are skipped — can't fail what was
+never promised.
 
 ## Install
 
@@ -80,7 +89,7 @@ alias allclear='python3 -m allclear'   # or put the repo on PYTHONPATH
 python3 -m allclear [PATH]              # full gate, PATH defaults to .
 python3 -m allclear . --skip-clone      # skip the clone proof (fast pass)
 python3 -m allclear . --json            # machine-readable verdict
-python3 -m allclear . --statusline      # "allclear SHIP-READY: 10/10 checks"
+python3 -m allclear . --statusline      # "allclear SHIP-READY: 11/11 checks"
 ```
 
 ### Sweeping a portfolio (v1.1.0)
