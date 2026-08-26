@@ -92,6 +92,20 @@ unavailable → warn, never fake-clean).
      gh-description in CHECK_ORDER (now 12 checks). Found LIVE rot on its
      maiden dogfood run before it even shipped: muster pyproject 1.0.0 vs
      tag v1.1.0 — fixed same-session.
+- [x] M7 (v1.4.0, s166) — `version-sync` covers ALL declared versions:
+     every `__init__.py` `__version__` literal in the tree joins
+     `pyproject.toml [project].version`, and each must equal the newest
+     `vX.Y.Z` tag (unparseable literals FAIL naming file+value; fixtures/
+     trees exempt per s34/s92; dot-dirs/venvs/build dirs pruned; scan cap
+     500). Closes the documented blind spot — version-sync read ONLY
+     pyproject and honestly skipped no-pyproject repos, which is exactly
+     where rot kept landing (frontburner s101: __init__ 1.3.0 during
+     v1.4.0; jog v1.3.0 ship: __init__ 1.1.0 since v1.2.0; muster s137:
+     __init__ lagged pyproject and the check "never fired"). Maiden live
+     sweep caught TWO real rots before this milestone even shipped:
+     allclear itself (__init__ 1.0.0 vs tags v1.3.x) and sqlgraft
+     (__init__ 0.1.0 vs shipped v1.0.0). Dynamic-version pyprojects now
+     verified too when a package __init__ declares.
 
 ## Gotchas / decisions
 - Clone uses local path (hardlinks) — offline, fast; proves COMMITTED tree

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import tempfile
@@ -18,6 +19,22 @@ DEFAULT_TIMEOUT = 180
 DEFAULT_REQUIRED_TOPICS = ["agent-tools"]
 
 _TAG_RE = re.compile(r"^v\d+\.\d+\.\d+$")
+_SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+$")
+_INIT_VERSION_RE = re.compile(
+    r'^__version__(?:\s*:\s*str)?\s*=\s*["\']([^"\']+)["\']', re.MULTILINE
+)
+_VERSION_SCAN_PRUNE_DIRS = {
+    "__pycache__",
+    "node_modules",
+    ".venv",
+    "venv",
+    "dist",
+    "build",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+}
+_VERSION_SCAN_MAX_INITS = 500
 _UNITTEST_RAN = re.compile(r"Ran (\d+) tests?")
 _PYTEST_PASSED = re.compile(r"(\d+) passed")
 
@@ -265,24 +282,91 @@ def check_tag(repo: Path) -> list:
     return out
 
 
+def _init_version_declarations(repo: Path) -> tuple:
+    """Scans the tree for __init__.py __version__ literals.
+
+    Returns ({display_path: raw_version}, [problem_messages]). fixtures/
+    trees are exempt (scanner repos legitimately commit synthetic trees,
+    s34/s92 precedent); dot-dirs, venvs and build dirs are pruned.
+    """
+    found = {}
+    problems = []
+    scanned = 0
+    for dirpath, dirnames, filenames in os.walk(repo):
+        rel = os.path.relpath(dirpath, repo)
+        parts = () if rel == "." else tuple(rel.split(os.sep))
+        if "fixtures" in parts:
+            dirnames[:] = []
+            continue
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if d not in _VERSION_SCAN_PRUNE_DIRS
+            and not d.startswith(".")
+            and not d.endswith(".egg-info")
+        )
+        if "__init__.py" not in filenames:
+            continue
+        scanned += 1
+        if scanned > _VERSION_SCAN_MAX_INITS:
+            problems.append(
+                f"__init__.py scan cap hit ({_VERSION_SCAN_MAX_INITS}); "
+                "declared-version results incomplete"
+            )
+            break
+        p = Path(dirpath) / "__init__.py"
+        display = str(Path(rel) / "__init__.py")
+        try:
+            text = p.read_text(errors="replace")
+        except OSError as exc:
+            problems.append(f"unreadable {display}: {exc}")
+            continue
+        m = _INIT_VERSION_RE.search(text)
+        if m:
+            found[display] = m.group(1).strip()
+    return found, problems
+
+
 def check_version_sync(repo: Path) -> Check:
-    """pyproject [project].version must match the latest vX.Y.Z tag (s92 rot class)."""
+    """Every DECLARED version must match the latest vX.Y.Z tag (s92 rot class).
+
+    Declared sources: pyproject.toml [project].version (static only) plus
+    every __init__.py __version__ literal. v1.4.0 closes the blind spot
+    where no-pyproject repos shipped stale __init__ truth unchecked
+    (frontburner s101 / jog v1.3.0 / muster s137 live incidents).
+    """
     py = repo / "pyproject.toml"
-    if not py.is_file():
-        return Check("version-sync", SKIPPED, "no pyproject.toml")
-    try:
-        import tomllib
-        with open(py, "rb") as fh:
-            data = tomllib.load(fh)
-    except (OSError, tomllib.TOMLDecodeError) as exc:
-        return Check("version-sync", FAIL, f"unreadable pyproject.toml: {exc}"[:200])
-    project = data.get("project")
-    version = (project or {}).get("version") if isinstance(project, dict) else None
-    if not isinstance(version, str) or not version.strip():
-        # dynamic versions can't be verified statically; can't fail what
-        # was never promised (toolvitals absent=warn precedent)
-        return Check("version-sync", SKIPPED, "no static [project] version")
-    version = version.strip()
+    declared = {}
+    if py.is_file():
+        try:
+            import tomllib
+            with open(py, "rb") as fh:
+                data = tomllib.load(fh)
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            return Check("version-sync", FAIL, f"unreadable pyproject.toml: {exc}"[:200])
+        project = data.get("project")
+        version = (project or {}).get("version") if isinstance(project, dict) else None
+        # dynamic versions can't be verified from pyproject itself, but a
+        # package __init__ __version__ still can -- collected below either way
+        if isinstance(version, str) and version.strip():
+            declared["pyproject.toml"] = version.strip()
+    inits, problems = _init_version_declarations(repo)
+    for src, ver in sorted(inits.items()):
+        if _SEMVER_RE.match(ver.lstrip("v")):
+            declared[src] = ver
+        else:
+            problems.append(f"unparseable __version__ in {src}: '{ver}'")
+    if problems:
+        return Check("version-sync", FAIL, "; ".join(problems)[:200])
+    if not declared:
+        # nothing declared anywhere: can't fail what was never promised
+        # (toolvitals absent=warn precedent)
+        return Check(
+            "version-sync",
+            SKIPPED,
+            "no declared version (looked for pyproject [project].version "
+            "and __init__.py __version__)",
+        )
     tags = [
         t
         for t in _git(repo, "tag", "--list", "--sort=-v:refname").stdout.split()
@@ -291,13 +375,19 @@ def check_version_sync(repo: Path) -> Check:
     if not tags:
         return Check("version-sync", SKIPPED, "no vX.Y.Z tags to compare against")
     latest = tags[0]
-    if latest[1:] == version:
-        return Check("version-sync", OK, f"{latest} matches pyproject")
-    return Check(
-        "version-sync",
-        FAIL,
-        f"pyproject {version} != latest tag {latest} (metadata lies to installers)",
-    )
+    mismatches = [
+        f"{src} declares {ver} != {latest}"
+        for src, ver in sorted(declared.items())
+        if ver.lstrip("v") != latest[1:]
+    ]
+    if mismatches:
+        return Check(
+            "version-sync",
+            FAIL,
+            ("metadata lies to installers: " + "; ".join(mismatches))[:200],
+        )
+    srcs = ", ".join(sorted(declared))
+    return Check("version-sync", OK, f"{latest} matches {srcs}")
 
 
 def discover(root: Path) -> list:

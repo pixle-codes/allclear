@@ -58,7 +58,7 @@ $ echo $?
 | cloneproof     | fresh clone of HEAD passes the same command, same count    |
 | version-tag    | latest tag matches `vX.Y.Z`                                |
 | tag-pushed     | that tag exists on origin                                  |
-| version-sync   | `pyproject.toml [project].version` equals that same tag    |
+| version-sync   | every declared version (pyproject + `__init__.py`) equals that tag |
 | gh-description | repository has a human-readable description                |
 | gh-topics      | required topics present (default: `agent-tools`)           |
 
@@ -70,9 +70,14 @@ future clone inherits it. `__pycache__`, `node_modules`, `.DS_Store`,
 `version-sync` exists because packaging metadata rots silently: the tag
 says v1.2.0 while `pyproject.toml` still says 1.0.0, and every installer
 that trusts the metadata ships the wrong story (this exact rot survived a
-full release here before the check existed). Repos without a pyproject or
-without a static `[project] version` are skipped — can't fail what was
-never promised.
+full release here before the check existed). Since v1.4.0 EVERY declared
+version must match the newest tag: `pyproject.toml [project].version`
+plus every `__init__.py` `__version__` literal in the tree (fixtures/
+trees exempt, venvs/build dirs pruned). This closes the blind spot where
+no-pyproject repos shipped stale `__init__` truth unchecked — the maiden
+v1.4.0 run caught exactly that rot live in two repos, including this
+gate's own package. Repos that declare no version anywhere are still
+skipped — can't fail what was never promised.
 
 ## Install
 
